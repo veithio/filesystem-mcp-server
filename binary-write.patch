@@ -6,7 +6,7 @@
      const onerror = (error) => console.error("Error serving MCP request:", error);
 -    const handler = createMcpHandler(factory, { onerror });
 -    const serve = toNodeHandler(handler, { onerror });
-+    // MKD patch: room for a 5 MiB binary write_file (base64 plus JSON), the same 8 MiB the 2kw.ai relay accepts;
++    // patch (veithio/filesystem-mcp-server): room for a 5 MiB binary write_file (base64 plus JSON), the same 8 MiB the 2kw.ai relay accepts;
 +    // set on the handler and on the Node adapter, which reads the body first.
 +    const maxRequestBodySize = 8 * 1024 * 1024;
 +    const handler = createMcpHandler(factory, { onerror, maxRequestBodySize });
@@ -23,13 +23,13 @@
 -        .describe("The complete text the file will contain, replacing any it had"),
 +        .optional()
 +        .describe("The complete text the file will contain, replacing any it had. Give this or content_base64"),
-+    // MKD patch: binary write (upstream #4394 was declined as out of scope for the reference server).
++    // patch (veithio/filesystem-mcp-server): binary write (upstream #4394 was declined as out of scope for the reference server).
 +    content_base64: z
 +        .string()
 +        .optional()
 +        .describe("The file's exact bytes as base64, for a binary file such as a PDF, .msg or image. Give this or content"),
  });
-+// MKD patch: the bytes to write. Strict base64, because Buffer.from skips bad characters and would
++// patch (veithio/filesystem-mcp-server): the bytes to write. Strict base64, because Buffer.from skips bad characters and would
 +// write a broken file; capped like the platform's per-call file limit.
 +const MAX_BINARY_WRITE_BYTES = 5 * 1024 * 1024;
 +function writeFileData(args) {

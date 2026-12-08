@@ -1,0 +1,27 @@
+name: ci
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (fails if the patch no longer applies)
+        run: docker build -t filesystem-mcp-server:test .
+      - name: Round-trip checks
+        run: sh test/run.sh filesystem-mcp-server:test
+      - name: Publish (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          IMAGE=ghcr.io/${{ github.repository }}
+          VERSION=${GITHUB_REF_NAME#v}
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag filesystem-mcp-server:test $IMAGE:$VERSION
+          docker push $IMAGE:$VERSION
+          docker inspect --format '{{index .RepoDigests 0}}' $IMAGE:$VERSION >> "$GITHUB_STEP_SUMMARY"

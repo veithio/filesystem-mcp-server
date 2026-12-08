@@ -1,0 +1,13 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "rangeStrategy": "pin",
+  "packageRules": [
+    {
+      "description": "Upstream server and base image: merge by themselves when the build (patch applies) and the round-trip checks pass; majors wait for a person",
+      "matchUpdateTypes": ["patch", "minor", "digest", "pinDigest"],
+      "automerge": true
+    }
+  ],
+  "vulnerabilityAlerts": { "enabled": true }
+}
