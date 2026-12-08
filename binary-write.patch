@@ -1,0 +1,75 @@
+--- a/dist/http.js
++++ b/dist/http.js
+@@ -46,8 +46,11 @@
+  */
+ export async function startHttpServer(factory, { host, port }) {
+     const onerror = (error) => console.error("Error serving MCP request:", error);
+-    const handler = createMcpHandler(factory, { onerror });
+-    const serve = toNodeHandler(handler, { onerror });
++    // MKD patch: room for a 5 MiB binary write_file (base64 plus JSON), the same 8 MiB the 2kw.ai relay accepts;
++    // set on the handler and on the Node adapter, which reads the body first.
++    const maxRequestBodySize = 8 * 1024 * 1024;
++    const handler = createMcpHandler(factory, { onerror, maxRequestBodySize });
++    const serve = toNodeHandler(handler, { onerror, maxRequestBodySize });
+     const allowOrigin = localhostOriginValidation();
+     const httpServer = createNodeServer((req, res) => {
+         // The path, without parsing the target: a malformed one (`//[`) would
+--- a/dist/server.js
++++ b/dist/server.js
+@@ -64,8 +64,34 @@
+     path: pathArg("The file to create, or to overwrite if it exists; its parent directory must exist"),
+     content: z
+         .string()
+-        .describe("The complete text the file will contain, replacing any it had"),
++        .optional()
++        .describe("The complete text the file will contain, replacing any it had. Give this or content_base64"),
++    // MKD patch: binary write (upstream #4394 was declined as out of scope for the reference server).
++    content_base64: z
++        .string()
++        .optional()
++        .describe("The file's exact bytes as base64, for a binary file such as a PDF, .msg or image. Give this or content"),
+ });
++// MKD patch: the bytes to write. Strict base64, because Buffer.from skips bad characters and would
++// write a broken file; capped like the platform's per-call file limit.
++const MAX_BINARY_WRITE_BYTES = 5 * 1024 * 1024;
++function writeFileData(args) {
++    if ((args.content === undefined) === (args.content_base64 === undefined)) {
++        throw new Error("Give exactly one of content or content_base64");
++    }
++    if (args.content !== undefined) {
++        return args.content;
++    }
++    const base64 = args.content_base64.replace(/\s+/g, "");
++    if (base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) {
++        throw new Error("content_base64 is not valid base64");
++    }
++    const bytes = Buffer.from(base64, "base64");
++    if (bytes.length > MAX_BINARY_WRITE_BYTES) {
++        throw new Error(`content_base64 decodes to ${bytes.length} bytes, over the limit of ${MAX_BINARY_WRITE_BYTES}`);
++    }
++    return bytes;
++}
+ const AppendFileArgsSchema = z.object({
+     path: pathArg("The file to append to; it is created if it does not exist"),
+     content: z
+@@ -402,7 +428,8 @@
+         title: "Write File",
+         description: "Create a new file or completely overwrite an existing file with new content. " +
+             "Use with caution as it will overwrite existing files without warning. " +
+-            "Handles text content with proper encoding. Only works within allowed directories.",
++            "Handles text content with proper encoding; for a binary file pass its exact bytes as content_base64. " +
++            "Only works within allowed directories.",
+         inputSchema: jsonSchema2020(WriteFileArgsSchema.shape),
+         outputSchema: jsonSchema2020({ content: z.string() }),
+         annotations: {
+@@ -412,8 +439,9 @@
+             openWorldHint: false,
+         },
+     }, async (args) => {
++        const data = writeFileData(args);
+         const validPath = await validatePath(args.path, allowedDirectories, "write", readOnlyDirectories);
+-        await writeFileContent(validPath, args.content);
++        await writeFileContent(validPath, data);
+         const text = `Successfully wrote to ${args.path}`;
+         return {
+             content: [{ type: "text", text }],
