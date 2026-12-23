@@ -21,6 +21,9 @@ r=await call("write_file",{path:dir+"/both.txt",content:"x",content_base64:"eA==
 r=await call("write_file",{path:dir+"/none.txt"}); ok(r.result.isError || r.error, "neither given refused");
 r=await call("write_file",{path:"/projects/share/outside.bin",content_base64:"eA=="}); ok((r.result&&r.result.isError) && !fs.existsSync("/share/outside.bin"), "write outside the folder refused: "+(r.result.content[0].text||"").slice(0,70));
 ok(!l.result.tools.some(t=>t.name.startsWith("delete_")), "no delete tool listed"); r=await call("delete_file",{path:dir+"/note.txt"}); ok((r.error||r.result?.isError) && fs.existsSync("/share/inside/note.txt"), "delete_file call refused, file still there");
+// /proc/1/mem is a regular file whose first read fails with EIO, like a file on a share that is locked or gone
+for(const t of ["read_text_file","read_media_file"]){r=await call(t,{path:"/proc/1/mem"}); ok(r.result?.isError && /EIO/.test(r.result.content[0].text), t+" reports a failed read instead of an empty file");}
+await call("write_file",{path:dir+"/empty.txt",content:""}); r=await call("read_text_file",{path:dir+"/empty.txt"}); ok(!r.result.isError && r.result.content[0].text==="", "an empty file still reads as empty");
 const MAX=25*1024*1024;
 const max=crypto.randomBytes(MAX);r=await call("write_file",{path:dir+"/max.bin",content_base64:max.toString("base64")});ok(r.result&&!r.result.isError&&sha(fs.readFileSync("/share/inside/max.bin"))===sha(max),"25 MiB binary write byte-exact");
 r=await call("read_media_file",{path:dir+"/max.bin"});ok(sha(Buffer.from(r.result?.content?.[0]?.resource?.blob??"","base64"))===sha(max),"25 MiB read back byte-exact");

@@ -17,11 +17,12 @@ an agent that shares a folder with people should not be able to delete their fil
 | `write_file` input | `path`, `content` (text) | `path`, and **either** `content` (text) **or** `content_base64` (the file's exact bytes) |
 | Binary write | not possible | decoded strictly (invalid base64 is refused, nothing is written), at most 25 MiB per file |
 | HTTP request limit | 4 MiB | 36 MiB, so a 25 MiB file fits as base64 |
+| Read error while reading a file | can come back as an empty or cut-off file | reported as an error |
 | `delete_file`, `delete_directory` | since 2.5.0, after the user confirms | not served |
 
 Everything else is upstream's code, unchanged: path validation, symlink-safe writes, `--read-only`
 and `--read-only-dir`, `read_media_file` returning binary files as embedded blob resources.
-The patch is [`binary-write.patch`](binary-write.patch) (two files, ~45 lines); the upstream
+The patch is [`binary-write.patch`](binary-write.patch) (three files, ~60 lines); the upstream
 version is pinned in [`package.json`](package.json) and every dependency by integrity hash in the lockfile.
 
 ## Run
@@ -39,7 +40,7 @@ Runs as uid 1000 (`node`), works with a read-only root filesystem and no capabil
 
 ## Checks
 
-`test/run.sh <image>` starts the image under those restrictions and runs 16 round-trip checks:
+`test/run.sh <image>` starts the image under those restrictions and runs 19 round-trip checks:
 binary writes byte-exact (new file, in-place overwrite, wrapped base64, 25 MiB), `read_media_file`
 returning the same bytes, text writes unchanged, and refusals (invalid base64, both or neither
 field, a path outside the folder, over 25 MiB, any delete). CI runs them on every change.
