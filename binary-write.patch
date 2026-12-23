@@ -6,9 +6,9 @@
      const onerror = (error) => console.error("Error serving MCP request:", error);
 -    const handler = createMcpHandler(factory, { onerror });
 -    const serve = toNodeHandler(handler, { onerror });
-+    // patch (veithio/filesystem-mcp-server): room for a 5 MiB binary write_file (base64 plus JSON), the same 8 MiB the 2kw.ai relay accepts;
++    // patch (veithio/filesystem-mcp-server): room for a 25 MiB binary write_file (base64 plus JSON), the same 36 MiB the 2kw.ai relay accepts;
 +    // set on the handler and on the Node adapter, which reads the body first.
-+    const maxRequestBodySize = 8 * 1024 * 1024;
++    const maxRequestBodySize = 36 * 1024 * 1024;
 +    const handler = createMcpHandler(factory, { onerror, maxRequestBodySize });
 +    const serve = toNodeHandler(handler, { onerror, maxRequestBodySize });
      const allowOrigin = localhostOriginValidation();
@@ -16,7 +16,7 @@
          // The path, without parsing the target: a malformed one (`//[`) would
 --- a/dist/server.js
 +++ b/dist/server.js
-@@ -64,8 +64,34 @@
+@@ -123,8 +123,34 @@
      path: pathArg("The file to create, or to overwrite if it exists; its parent directory must exist"),
      content: z
          .string()
@@ -30,8 +30,8 @@
 +        .describe("The file's exact bytes as base64, for a binary file such as a PDF, .msg or image. Give this or content"),
  });
 +// patch (veithio/filesystem-mcp-server): the bytes to write. Strict base64, because Buffer.from skips bad characters and would
-+// write a broken file; capped like the platform's per-call file limit.
-+const MAX_BINARY_WRITE_BYTES = 5 * 1024 * 1024;
++// write a broken file; capped like the platform's per-file limit.
++const MAX_BINARY_WRITE_BYTES = 25 * 1024 * 1024;
 +function writeFileData(args) {
 +    if ((args.content === undefined) === (args.content_base64 === undefined)) {
 +        throw new Error("Give exactly one of content or content_base64");
@@ -52,7 +52,7 @@
  const AppendFileArgsSchema = z.object({
      path: pathArg("The file to append to; it is created if it does not exist"),
      content: z
-@@ -402,7 +428,8 @@
+@@ -463,7 +489,8 @@
          title: "Write File",
          description: "Create a new file or completely overwrite an existing file with new content. " +
              "Use with caution as it will overwrite existing files without warning. " +
@@ -62,14 +62,32 @@
          inputSchema: jsonSchema2020(WriteFileArgsSchema.shape),
          outputSchema: jsonSchema2020({ content: z.string() }),
          annotations: {
-@@ -412,8 +439,9 @@
+@@ -473,8 +500,9 @@
              openWorldHint: false,
          },
      }, async (args) => {
 +        const data = writeFileData(args);
          const validPath = await validatePath(args.path, allowedDirectories, "write", readOnlyDirectories);
--        await writeFileContent(validPath, args.content);
-+        await writeFileContent(validPath, data);
+-        await writeFileContent(validPath, args.content, readOnlyDirectories);
++        await writeFileContent(validPath, data, readOnlyDirectories);
          const text = `Successfully wrote to ${args.path}`;
          return {
              content: [{ type: "text", text }],
+@@ -801,7 +829,7 @@
+             destructiveHint: true,
+             openWorldHint: false,
+         },
+-    }, deleteHandler("file"));
++    }, deleteHandler("file")).remove(); // patch (veithio/filesystem-mcp-server): no delete tools
+     server.registerTool("delete_directory", {
+         title: "Delete Directory",
+         description: "Permanently delete one empty directory. A directory that holds anything, hidden files " +
+@@ -817,7 +845,7 @@
+             destructiveHint: true,
+             openWorldHint: false,
+         },
+-    }, deleteHandler("directory"));
++    }, deleteHandler("directory")).remove(); // patch (veithio/filesystem-mcp-server): no delete tools
+     server.registerTool("search_files", {
+         title: "Search Files",
+         description: "Find files and directories by NAME, not by content: this tool never reads or searches inside files. " +

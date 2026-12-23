@@ -1,25 +1,27 @@
 # filesystem-mcp-server
 
 The official [`@modelcontextprotocol/server-filesystem`](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem)
-as a container image, plus **one patch: byte-exact binary writes**.
+as a container image, plus **one patch: byte-exact binary writes, and no delete tools**.
 
 Upstream's `write_file` takes text only, so a PDF, an Outlook `.msg` or an image cannot be written
 to disk unchanged. Adding a base64 input was declined upstream as out of scope for a reference
 server ([#4394](https://github.com/modelcontextprotocol/servers/issues/4394),
 [#4401](https://github.com/modelcontextprotocol/servers/pull/4401)); the maintainers suggest building
-on the reference servers instead. This repository does exactly that and nothing more.
+on the reference servers instead. This repository does that, and leaves out the delete tools upstream added in 2.5.0:
+an agent that shares a folder with people should not be able to delete their files.
 
 ## What the patch changes
 
 | | Upstream | This image |
 |---|---|---|
 | `write_file` input | `path`, `content` (text) | `path`, and **either** `content` (text) **or** `content_base64` (the file's exact bytes) |
-| Binary write | not possible | decoded strictly (invalid base64 is refused, nothing is written), at most 5 MiB per file |
-| HTTP request limit | 4 MiB | 8 MiB, so a 5 MiB file fits as base64 |
+| Binary write | not possible | decoded strictly (invalid base64 is refused, nothing is written), at most 25 MiB per file |
+| HTTP request limit | 4 MiB | 36 MiB, so a 25 MiB file fits as base64 |
+| `delete_file`, `delete_directory` | since 2.5.0, after the user confirms | not served |
 
 Everything else is upstream's code, unchanged: path validation, symlink-safe writes, `--read-only`
 and `--read-only-dir`, `read_media_file` returning binary files as embedded blob resources.
-The patch is [`binary-write.patch`](binary-write.patch) (two files, ~40 lines); the upstream
+The patch is [`binary-write.patch`](binary-write.patch) (two files, ~45 lines); the upstream
 version is pinned in [`package.json`](package.json) and every dependency by integrity hash in the lockfile.
 
 ## Run
@@ -37,10 +39,10 @@ Runs as uid 1000 (`node`), works with a read-only root filesystem and no capabil
 
 ## Checks
 
-`test/run.sh <image>` starts the image under those restrictions and runs 12 round-trip checks:
-binary writes byte-exact (new file, in-place overwrite, wrapped base64, 4.8 MiB), `read_media_file`
+`test/run.sh <image>` starts the image under those restrictions and runs 16 round-trip checks:
+binary writes byte-exact (new file, in-place overwrite, wrapped base64, 25 MiB), `read_media_file`
 returning the same bytes, text writes unchanged, and refusals (invalid base64, both or neither
-field, a path outside the folder, over 5 MiB). CI runs them on every change.
+field, a path outside the folder, over 25 MiB, any delete). CI runs them on every change.
 
 ## Staying current
 
