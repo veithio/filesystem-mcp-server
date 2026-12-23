@@ -127,16 +127,21 @@
          description: "Find files and directories by NAME, not by content: this tool never reads or searches inside files. " +
 --- a/dist/pinned-directory.js
 +++ b/dist/pinned-directory.js
-@@ -1021,8 +1021,19 @@
+@@ -1021,8 +1021,24 @@
  }
  // Reads. The file is opened as the copy source above
  // is, and everything read from it is read through that one descriptor.
 -function readWhole(fd) {
 -    return new Promise((resolve, reject) => fs.readFile(fd, (error, data) => (error ? reject(error) : resolve(data))));
 +// patch (veithio/filesystem-mcp-server): fs.readFile(fd, cb) drops a read error and reports the bytes so far as the whole file
-+// (seen on Node 24 with a file locked over SMB), so read through readAt, which rejects.
++// (seen on Node 24 with a file locked over SMB), so read through readAt, which rejects. Refuses a file over 25 MiB: held in memory
++// whole and again as base64 and JSON, one large file would get the server killed.
++const MAX_WHOLE_READ_BYTES = 25 * 1024 * 1024;
 +async function readWhole(fd) {
 +    const { size } = fs.fstatSync(fd);
++    if (size > MAX_WHOLE_READ_BYTES) {
++        throw new Error(`The file has ${size} bytes, over the limit of ${MAX_WHOLE_READ_BYTES} for reading it whole. copy_file and move_file work at any size; for text, read_text_file with head or tail`);
++    }
 +    const parts = [];
 +    for (let position = 0;;) {
 +        const chunk = Buffer.allocUnsafe(Math.max(size - position, 64 * 1024));
